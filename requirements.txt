@@ -1,0 +1,4 @@
+google-genai==3.6.1
+python-dotenv==1.2.4
+numpy==2.5.5
+mcp[cli]==2.3.0
