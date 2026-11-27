@@ -16,8 +16,9 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
 
-DATA_DIR = Path("data")
-INDEX_DIR = Path("index")
+PROJECT_DIR = Path(__file__).resolve().parent
+DATA_DIR = PROJECT_DIR / "data"
+INDEX_DIR = PROJECT_DIR / "index"
 MODEL = "gemini-embedding-001"
 DIMENSIONS = 768
 MAX_CHUNK_CHARS = 1500
@@ -25,6 +26,7 @@ BATCH_SIZE = 20
 MAX_RETRIES = 5
 
 
+# Section numbers in the source use the Cyrillic letter "І" as the Roman one.
 SECTION_RE = re.compile(r"^[IVXІ]+\.\s")
 CLAUSE_RE = re.compile(r"^\d+\.\d+\.\s")
 
@@ -93,7 +95,6 @@ def embed_batch(client: genai.Client, texts: list[str]) -> np.ndarray:
             wait = 15 * attempt
             print(f"Rate limit reached, waiting {wait} s...")
             time.sleep(wait)
-    raise RuntimeError("Unreachable")
 
 
 def main() -> None:

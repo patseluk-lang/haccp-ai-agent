@@ -7,33 +7,23 @@ and exposes the search as an MCP tool for any MCP-compatible client.
 The agent answers only from the regulation text and cites clause numbers.
 If the retrieved clauses do not contain the answer, it says so instead of guessing.
 
-## Features
+## How it works
 
-- **RAG pipeline**: the document is split by its legal structure (clauses such as
-  `3.24.`), each chunk keeps its section heading, chunks are embedded with
-  `gemini-embedding-001`, and search is done by cosine similarity with NumPy.
-- **Neighbour expansion**: every retrieved chunk is returned together with the
-  chunks before and after it, so list-type questions (e.g. "what are all the
-  principles") get the complete set of consecutive clauses.
-- **Agent with tool calling**: Gemini decides when to call the search tool, how to
-  phrase the query and how many times to search; the chat keeps context between turns.
-- **MCP server**: the same search is published as the `search_haccp_regulations`
-  tool via the official MCP Python SDK.
-- **Free-tier friendly**: embedding requests are batched and retried on HTTP 429.
+1. `build_index.py` splits each document in `data/` by its clauses (`3.24.`, `3.25.` ...),
+   keeps the section heading with every chunk and embeds the chunks with
+   `gemini-embedding-001`. Vectors go to `index/vectors.npy`, texts to `index/chunks.json`.
+2. A question is embedded the same way and compared with all chunks
+   (cosine similarity, NumPy). The 10 closest chunks are taken.
+3. Each found chunk is extended with its neighbours. Clauses that belong together
+   (for example the seven HACCP principles, 3.20 - 3.26) stand next to each other,
+   so a question like "what are all the principles" gets the whole list.
+4. The context goes to Gemini:
+   - `ask.py` always searches once and streams the answer;
+   - `agent.py` gives Gemini the search as a tool, and the model decides when to
+     search, with which query and how many times (up to 5 per message);
+   - `server.py` publishes the same search as an MCP tool, `search_haccp_regulations`.
 
-## Architecture
-
-```
-data/*.txt ──► build_index.py ──► index/vectors.npy + index/chunks.json
-                (clause chunking,        │
-                 Gemini embeddings)      │
-                                         ▼
-question ──► embed ──► top-k search ──► neighbour expansion ──► context
-                                                                  │
-          ask.py    : one search, streamed answer from Gemini ◄───┤
-          agent.py  : Gemini calls the search tool on its own ◄───┤
-          server.py : MCP tool returning the clauses ◄────────────┘
-```
+Embedding and chat requests are retried when the free-tier rate limit (HTTP 429) is hit.
 
 ## Project structure
 

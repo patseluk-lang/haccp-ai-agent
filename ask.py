@@ -5,20 +5,24 @@ add their neighbouring chunks, and ask Gemini to answer using only them.
 """
 
 import json
+import time
 from pathlib import Path
 
 import numpy as np
 from dotenv import load_dotenv
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
-INDEX_DIR = Path("index")
+INDEX_DIR = Path(__file__).resolve().parent / "index"
 EMBED_MODEL = "gemini-embedding-001"
 CHAT_MODEL = "gemini-3.5-flash"
 DIMENSIONS = 768
 TOP_K = 10
 NEIGHBOURS = 1
 REQUEST_TIMEOUT_MS = 120_000
+MAX_RETRIES = 5
+# 429: rate limit, 503: model overloaded, 504: server timeout. All are temporary.
+RETRY_CODES = (429, 503, 504)
 
 PROMPT_TEMPLATE = """You are an assistant for food safety (HACCP) regulations.
 Answer the question using ONLY the context below.
@@ -32,20 +36,37 @@ Question: {question}"""
 
 
 def load_index() -> tuple[np.ndarray, list[dict]]:
+    if not (INDEX_DIR / "vectors.npy").exists():
+        raise SystemExit("Index not found. Run first: python build_index.py")
     vectors = np.load(INDEX_DIR / "vectors.npy")
     chunks = json.loads((INDEX_DIR / "chunks.json").read_text(encoding="utf-8"))
     return vectors, chunks
 
 
+def with_retries(call):
+    """Run an API call, waiting and retrying on temporary errors."""
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            return call()
+        except errors.APIError as error:
+            # A daily quota is not reset by waiting a minute, so do not retry it.
+            daily_quota = "PerDay" in str(error)
+            if error.code not in RETRY_CODES or daily_quota or attempt == MAX_RETRIES:
+                raise
+            wait = 15 * attempt
+            print(f"Gemini API error {error.code}, retrying in {wait} s...")
+            time.sleep(wait)
+
+
 def embed_question(client: genai.Client, question: str) -> np.ndarray:
-    result = client.models.embed_content(
+    result = with_retries(lambda: client.models.embed_content(
         model=EMBED_MODEL,
         contents=[question],
         config=types.EmbedContentConfig(
             task_type="RETRIEVAL_QUERY",
             output_dimensionality=DIMENSIONS,
         ),
-    )
+    ))
     vector = np.array(result.embeddings[0].values)
     return vector / np.linalg.norm(vector)
 
@@ -93,9 +114,13 @@ def main() -> None:
         question = input("\n> ").strip()
         if not question:
             break
-        found = find_relevant(embed_question(client, question), vectors, chunks)
-        print("\nSearching done, generating the answer...\n")
-        answer(client, question, expand_with_neighbours(found, chunks))
+        try:
+            found = find_relevant(embed_question(client, question), vectors, chunks)
+            print("\nSearching done, generating the answer...\n")
+            answer(client, question, expand_with_neighbours(found, chunks))
+        except errors.APIError as error:
+            print(f"\nGemini API error: {error}")
+            continue
         print("\nSources: " + ", ".join(
             f"{c['source']} ({c['score']:.2f})" for c in found
         ))

@@ -7,7 +7,7 @@ times, and then answers. The chat keeps context between messages.
 
 from dotenv import load_dotenv
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from ask import (
     CHAT_MODEL,
@@ -16,6 +16,7 @@ from ask import (
     expand_with_neighbours,
     find_relevant,
     load_index,
+    with_retries,
 )
 
 MAX_TOOL_CALLS = 5
@@ -27,7 +28,7 @@ Answer only from the returned clauses and name the clause numbers.
 If the clauses do not contain the answer, say so.
 Answer in the language of the user.
 Write plain text for a console: no Markdown, no asterisks or # headings;
-use numbered lines and dashes for lists."""
+use numbered lines and hyphens for lists; do not use the long dash, write a hyphen or a comma instead."""
 
 load_dotenv()
 client = genai.Client(http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS))
@@ -62,7 +63,11 @@ def main() -> None:
         message = input("\n> ").strip()
         if not message:
             break
-        response = chat.send_message(message)
+        try:
+            response = with_retries(lambda: chat.send_message(message))
+        except errors.APIError as error:
+            print(f"\nGemini API error: {error}")
+            continue
         print("\n" + (response.text or ""))
 
 

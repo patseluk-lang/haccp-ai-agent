@@ -1,6 +1,6 @@
 """MCP server that exposes the HACCP regulations search as a tool.
 
-An MCP client (e.g. the Claude desktop app or MCP Inspector) calls
+An MCP client (e.g. MCP Inspector) calls
 `search_haccp_regulations`, gets the relevant clauses, and its own
 model writes the answer.
 """
